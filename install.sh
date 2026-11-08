@@ -325,6 +325,9 @@ if [ -f /etc/systemd/user/starch-speaker-rearm.service ]; then
     info "  Enabled (user): starch-speaker-rearm.service"
 fi
 
+systemctl --global enable starch-gameload.service 2>/dev/null || true
+info "  Enabled (user): starch-gameload.service"
+
 # The logind drop-in (power button = suspend) applies on the next boot. NEVER
 # restart systemd-logind here: it drops every active session. Running this
 # installer from inside river kicked the session to SDDM and left seat

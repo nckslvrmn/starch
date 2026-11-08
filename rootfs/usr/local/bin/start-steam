@@ -28,6 +28,14 @@ export XDG_RUNTIME_DIR
 
 starch_ensure_audio steam-session
 
+# Route volume is saved per device and shared with the desktop, so speakers
+# turned all the way down there would start this session silent.
+if wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{ exit !($2 + 0 < 0.05 || /MUTED/) }'; then
+    wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
+    wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.3
+    echo "[steam-session] default sink was muted or at 0, raised to 30%"
+fi
+
 # Through the user unit rather than the script directly, so systemd restores the
 # preset at session teardown even if this script never reaches its EXIT trap.
 systemctl --user start starch-perf-mode.service >/dev/null 2>&1 || \

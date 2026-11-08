@@ -3,19 +3,25 @@
 # is heavy" apart from "something is capping us", and "the game never opened an
 # audio device" apart from "its stream landed on the wrong sink".
 #
+# Every Steam game:      starch-gameload.service (runs --watch)
 # Steam launch options:  starch-gameload %command%
 # Standalone:            starch-gameload          (Ctrl-C to stop)
 #
-# Wrapping %command% rather than running alongside is what makes this usable in
-# the gamescope session: there's no terminal to start it from and no SSH here,
-# so the game's own lifetime is the sampling window. Steam's stdout goes
-# somewhere awkward for the same reason, so the summary is written to a file
-# next to the CSV instead of only printed.
+# The gamescope session has no terminal, so the game's own lifetime is the
+# sampling window and the summary is written to a file next to the CSV.
 #
-# The game's exit status is passed through, since Steam treats a non-zero exit
-# from the wrapper as the game having crashed.
+# In wrapper mode the game's exit status is passed through, since Steam treats a
+# non-zero exit from the wrapper as the game having crashed.
 
 set -uo pipefail
+
+WATCH_PID=""
+APPID=""
+if [ "${1:-}" = "--pid" ]; then
+    WATCH_PID="${2:?usage: starch-gameload --pid PID [APPID]}"
+    APPID="${3:-}"
+    set --
+fi
 
 INTERVAL="${STARCH_GAMELOAD_INTERVAL:-1}"
 # Audio state changes in steps, not continuously, and every probe is three
@@ -24,9 +30,10 @@ INTERVAL="${STARCH_GAMELOAD_INTERVAL:-1}"
 AUDIO_INTERVAL="${STARCH_GAMELOAD_AUDIO_INTERVAL:-2}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/starch"
 STAMP=$(date +%Y%m%d-%H%M%S)
-CSV="$DATA_DIR/gameload-$STAMP.csv"
-TXT="$DATA_DIR/gameload-$STAMP.txt"
-AUDIO="$DATA_DIR/gameload-$STAMP-audio.log"
+BASE="$DATA_DIR/gameload-$STAMP${APPID:+-$APPID}"
+CSV="$BASE.csv"
+TXT="$BASE.txt"
+AUDIO="$BASE-audio.log"
 
 mkdir -p "$DATA_DIR" || exit 1
 
@@ -109,7 +116,9 @@ audio_header() {
     {
         echo "# starch-gameload audio log — $(date '+%Y-%m-%d %H:%M:%S')"
         local v
-        for v in PULSE_SERVER PULSE_SINK PULSE_LATENCY_MSEC SDL_AUDIODRIVER \
+        # Under --pid this env is the daemon's, not the game's. A PULSE_SINK
+        # still shows up as the stream's target in the samples.
+        [ -z "$WATCH_PID" ] && for v in PULSE_SERVER PULSE_SINK PULSE_LATENCY_MSEC SDL_AUDIODRIVER \
                  XDG_RUNTIME_DIR PIPEWIRE_RUNTIME_DIR PROTON_NO_FSYNC; do
             echo "# env $v=${!v:-<unset>}"
         done
@@ -302,6 +311,14 @@ summarize_audio() {
                 }
             }
             if (bad) exit
+            if (defmute == "true") {
+                print "SINK MUTED. The game stream is fine but the default sink itself is muted."
+                exit
+            }
+            if (defvol ~ /^[0-9]+$/ && defvol + 0 == 0) {
+                print "SINK AT 0%. The game stream is fine but the default sink volume is zero."
+                exit
+            }
             if (states !~ /RUNNING/) {
                 print "SINK NEVER RAN. A game stream was attached but the sink stayed " states "."
                 print "  The graph is right and no audio was pushed to the device — suspect the device side."
@@ -313,6 +330,32 @@ summarize_audio() {
         }
     ' "$AUDIO"
 }
+
+app_name() {
+    local name
+    name=$(sed -n 's/^[[:space:]]*"name"[[:space:]]*"\(.*\)"$/\1/p' \
+        "$HOME/.local/share/Steam/steamapps/appmanifest_$1.acf" 2>/dev/null | head -1)
+    printf '%s\n' "${name:-unknown}"
+}
+
+# Steam runs every launch under reaper, which lives exactly as long as the game
+# and carries the AppId on its command line.
+watch_games() {
+    local pid app
+    while :; do
+        for pid in $(pgrep -u "$UID" -x reaper); do
+            app=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | sed -n 's/^AppId=//p' | head -1)
+            [ -n "$app" ] || continue
+            find "$DATA_DIR" -maxdepth 1 -name 'gameload-*' -mtime +30 -delete
+            "$0" --pid "$pid" "$app"
+        done
+        sleep 5
+    done
+}
+
+if [ "${1:-}" = "--watch" ]; then
+    watch_games
+fi
 
 SAMPLER=""
 AUDIO_SAMPLER=""
@@ -329,7 +372,11 @@ cleanup() {
         # having even when it matches the last change-triggered write.
         audio_write
     fi
-    { summarize; summarize_audio; } | tee "$TXT"
+    {
+        [ -n "$APPID" ] && echo "game           : $(app_name "$APPID") ($APPID)"
+        summarize
+        summarize_audio
+    } | tee "$TXT"
     echo
     echo "raw:     $CSV"
     echo "audio:   $AUDIO"
@@ -363,6 +410,12 @@ if [ "$#" -gt 0 ]; then
         kill -0 "$GAME" 2>/dev/null || break
     done
     exit "$rc"
+fi
+
+if [ -n "$WATCH_PID" ]; then
+    trap 'exit 143' TERM
+    while kill -0 "$WATCH_PID" 2>/dev/null; do sleep 1; done
+    exit 0
 fi
 
 trap 'exit 130' INT

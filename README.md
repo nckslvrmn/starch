@@ -71,7 +71,7 @@ SDDM (Wayland) handles the DRM master handoff and starts PipeWire / D-Bus / `XDG
 - **zram + oomd.** Compressed swap (`zram-generator`, half of RAM, zstd) plus `systemd-oomd`, so a leaking game or Proton shader compile gets killed instead of hard-freezing the box.
 - **Realtime gamescope.** `--rt` and `nice -20` need `CAP_SYS_NICE`; install.sh grants it and a pacman hook reapplies it after every gamescope upgrade.
 - **MangoHud** ships with a default config (`Shift_R+F12` toggles the HUD, `Shift_L+F1` cycles FPS caps). Per-game on the desktop: `MANGOHUD=1 %command%`.
-- **Telemetry capture.** `starch-gameload %command%` in a game's Steam launch options samples GPU power/util/clocks/temps, CPU clock and live PL1 for the game's lifetime, then writes a CSV and a verdict to `~/.local/share/starch/`. It reads `clocks_throttle_reasons`, so it distinguishes "GPU-bound at its power limit" (nothing to fix) from thermal throttling or a CPU preset that never reached performance. Also runs standalone (`starch-gameload`, Ctrl-C to stop) when there's a terminal to hand.
+- **Telemetry capture.** `starch-gameload.service` watches for Steam game launches in both sessions and samples GPU power/util/clocks/temps, CPU clock, live PL1 and the audio graph for each game's lifetime, then writes a CSV, an audio log and a verdict to `~/.local/share/starch/`, named by start time and AppId. Captures older than 30 days are deleted. It reads `clocks_throttle_reasons`, so it distinguishes "GPU-bound at its power limit" (nothing to fix) from thermal throttling or a CPU preset that never reached performance. `starch-gameload %command%` as a launch option and standalone `starch-gameload` (Ctrl-C to stop) still work, but the launch option duplicates the service's capture.
 
 ## Updates
 
@@ -99,12 +99,9 @@ That lives in `~/.config/starch/display.conf` and feeds the gamescope output pri
 
 ## Audio
 
-Native WirePlumber. Per-device volume sticks across reboots, and HDMI becomes the default sink when you plug in a display. Two caveats, both intentional:
+Native WirePlumber, same behavior in both sessions. The default sink follows a fixed priority: HDMI, then headphones (Bluetooth or the jack), then speakers. Plugging or unplugging an output switches immediately, and playing streams move with the default. Per-device volume sticks across reboots.
 
-- Bluetooth headphones outrank freshly plugged HDMI while connected.
-- Once you pick a sink manually (in Steam's audio settings or `wpctl`), that preference outranks the automation until you clear it or pick again.
-
-Super+A cycles the default sink and moves playing streams onto it; Super+Shift+A drops the manual pick so HDMI-follow takes over again. Speakers and headphones are two ports on one sink, switched by jack detection, so they don't appear as separate entries.
+A manual pick (Steam's audio settings, Super+A, `wpctl set-default`) holds until the next output is plugged or unplugged, or the next login, then priority takes over again. Super+A cycles the default sink; Super+Shift+A drops the manual pick. Speakers and headphones are two ports on one sink, switched by jack detection, so they don't appear as separate entries.
 
 ### Internal speakers (TAS2781 smart amp)
 
@@ -126,16 +123,15 @@ never suspends and the program stays resident. That removes the race rather than
 reacting to it, at the cost of the amp's idle draw. `starch-doctor` warns if the
 pin isn't applied.
 
+The playback hook still runs on every PCM open, and PipeWire closes the PCM each time the sink sits idle for 5s, so a game that loads quietly after the Steam chime gets a fresh reopen. `50-starch.conf` sets `session.suspend-timeout-seconds = 0` on the internal sink so the PCM opens once per session and the program loads once. The cost is PipeWire pushing silence to the codec while nothing plays.
+
 `starch-speaker-rearm.service` remains as the manual escape, and still watches
 the headphone jack — it re-selects the RCA profile to mark the config dirty, then
 plays a zero-volume stream so the reload happens before real audio. If speakers
 ever go quiet anyway, `starch-speaker-rearm` fixes it on the spot without a
 reboot.
 
-To tell an amp failure apart from a routing one, run a game with
-`starch-gameload %command%` as its Steam launch option: the audio log it writes
-next to the telemetry records the sink, port and every stream's target, mute and
-cork state. A correct graph with silent speakers is this bug.
+To tell an amp failure apart from a routing one, read the latest `gameload-*-audio.log` in `~/.local/share/starch/`: it records the sink, port and every stream's target, mute and cork state for each game. A correct graph with silent speakers is this bug.
 
 ## Design notes
 

@@ -71,24 +71,16 @@ sink_cycle() {
     done
     next="${sinks[$(( (cur_i + 1) % ${#sinks[@]} ))]}"
     name="${next%%$'\t'*}"
+    # Playing streams follow the default on their own. Moving them would pin
+    # them to this sink and stop them following the next hotplug.
     pactl set-default-sink "$name" 2>/dev/null
-    # Without this, already-playing apps stay put until they restart.
-    pactl list short sink-inputs 2>/dev/null | while read -r id _; do
-        pactl move-sink-input "$id" "$name" 2>/dev/null || true
-    done
     notify audio "Audio output" "${next#*$'\t'}"
 }
 
-# Drop the manual pick so the priority rules (follow-HDMI) take over again.
+# Drop the manual pick so priority (HDMI, headphones, speakers) takes over.
 sink_auto() {
-    wpctl set-default 2>/dev/null
-    local state="${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber/default-nodes"
-    if [ -w "$state" ]; then
-        systemctl --user stop wireplumber 2>/dev/null
-        sed -i '/^default\.configured\.audio\.sink/d' "$state"
-        systemctl --user start wireplumber 2>/dev/null
-    fi
-    notify audio "Audio output" "Automatic (follows HDMI)"
+    wpctl clear-default 2>/dev/null
+    notify audio "Audio output" "Automatic"
 }
 
 show_battery() {
