@@ -9,7 +9,7 @@ ORDER:
   - 'eDP-1'
 
 # Every output at 100%, so nothing gets bitmap-scaled and blurry. Text is
-# enlarged through the font-DPI env vars in river/init instead, which stays
+# enlarged through the font-DPI env vars in canoe.toml instead, which stays
 # crisp.
 AUTO_SCALE: FALSE
 

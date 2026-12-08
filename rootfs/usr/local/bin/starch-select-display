@@ -8,7 +8,7 @@ usage() {
     cat <<'EOF'
 starch-select-display: pick which output should be the primary display.
 
-Used by the session scripts (start-river, start-steam) to point gamescope and
+Used by the session scripts (start-canoe, start-steam) to point gamescope and
 wlr-randr at the right connector. The SDDM greeter is hosted by cage and shows
 up on every connected output regardless.
 

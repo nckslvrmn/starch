@@ -1,13 +1,13 @@
 # starch
 
-A SteamOS-style console session plus a River desktop on Arch.
+A SteamOS-style console session plus a canoe desktop on Arch.
 
-Pick Steam or Desktop from SDDM. The Steam session hands the display straight to gamescope (DRM master, HDR, VRR). Desktop is River.
+Pick Steam or Desktop from SDDM. The Steam session hands the display straight to gamescope (DRM master, HDR, VRR). Desktop is canoe.
 
 ```
 SDDM (Wayland, starch theme)
 ├── Steam    →  gamescope → steam -gamepadui
-└── Desktop  →  river → canoe
+└── Desktop  →  canoe
 ```
 
 ## Hardware
@@ -33,8 +33,8 @@ The installer is a manifest: `rootfs/` mirrors `/`, `userfs/` mirrors the gaming
 
 ## Sessions
 
-- **Steam**: gamescope with HDR and adaptive sync, Steam in Big Picture. "Switch to Desktop" lands you directly in the River desktop (one-shot SDDM autologin handoff — the greeter is back on next boot). The battery indicator works. Brightness does not show up as a slider in Steam, gamescope can't drive the NVIDIA native backlight, so use the hardware keys or `brightnessctl`.
-- **Desktop**: River 0.4 with [canoe](https://github.com/roblillack/canoe) as the window manager. River 0.4 is a compositor only — window management is a separate client speaking `river-window-management-v1`, so layout, focus, decorations and every keybinding come from canoe, configured in `~/.config/canoe/canoe.toml` (`pkill -HUP canoe` reloads it live). Windows float and are snapped on demand, and drag-to-move/resize works. `~/.config/river/init` is a startup script only: way-displays, mako, swayidle, canoe. Displays are handled live by way-displays, so plugging in HDMI just works with no reboot. Terminal is ghostty via `starch-terminal` (foot is the fallback). The session locks after 10 idle minutes and before suspend (swaylock).
+- **Steam**: gamescope with HDR and adaptive sync, Steam in Big Picture. "Switch to Desktop" lands you directly in the canoe desktop (one-shot SDDM autologin handoff — the greeter is back on next boot). The battery indicator works. Brightness does not show up as a slider in Steam, gamescope can't drive the NVIDIA native backlight, so use the hardware keys or `brightnessctl`.
+- **Desktop**: [canoe](https://github.com/roblillack/canoe), a stacking Wayland compositor. Layout, focus, decorations, every keybinding and the session's startup programs (way-displays, mako, swayidle) are configured in `~/.config/canoe/canoe.toml`; `canoe reload` re-reads it live. Windows float and are snapped on demand, and drag-to-move/resize works. Displays are handled live by way-displays, so plugging in HDMI just works with no reboot. Terminal is ghostty via `starch-terminal` (foot is the fallback). The session locks after 10 idle minutes and before suspend (swaylock).
 
 Key bindings (Desktop):
 
@@ -138,16 +138,16 @@ To tell an amp failure apart from a routing one, read the latest `gameload-*-aud
 - **gamescope owns the display directly.** Direct KMS scanout, no intermediate compositor, lower latency, real HDR (the internal panel is a DisplayHDR-400-class IPS — EDID reports ~500 nits max — and HDR externals work too).
 - **GPU modules in initramfs** (via `mkinitcpio.conf.d`) so DRM devices exist before SDDM starts.
 - **NVIDIA suspend safety.** `NVreg_PreserveVideoMemoryAllocations=1` plus the `nvidia-suspend`/`nvidia-resume` units so VRAM doesn't corrupt across sleep.
-- **Nothing lives in package-owned paths.** Sessions go in `/usr/local/share/wayland-sessions` and SDDM only looks there, so a river package update can't clobber anything and you won't see a stray upstream River entry.
-- **The compositor and the window manager are separate processes.** River 0.4 has no built-in window management; canoe is a normal Wayland client that drives it over `river-window-management-v1`. Practical consequence: a session with no window manager renders nothing at all, so `river/init` exits the compositor rather than leaving a black screen, and `starch-doctor` treats a missing canoe as a hard failure. The upside is that canoe can be restarted — or swapped for another window manager — without taking down the session and every app in it.
+- **Nothing lives in package-owned paths.** Sessions go in `/usr/local/share/wayland-sessions` and SDDM only looks there, so a package update can't clobber anything and you won't see stray upstream session entries.
+- **canoe is the whole desktop.** The SDDM session runs `start-canoe`, which does the GPU and audio setup and then execs canoe. A canoe crash ends the session and every app in it.
 - **Session switching is filesystem-mediated.** Steam's client runs in a PID-namespaced, nosuid pressure-vessel container — it can't see host processes or escalate, so `steamos-session-select` just writes `~/.local/state/starch/session-request`; a root-side systemd path unit (`starch-session-handoff`) performs the teardown and a one-shot SDDM autologin into the target session. Same approach SteamOS uses.
 - **Rolling-release guardrails.** A pacman hook warns loudly when the kernel or NVIDIA driver updates (reboot before gaming), and `starch-doctor` checks for module/userspace version drift.
 
 ## Troubleshooting
 
-Session logs are in `~/.local/share/{steam,river}-session.log`. Run `starch-doctor` for a preflight check of the common breakages — including the rolling-release classics (kernel upgraded since boot, NVIDIA userspace/module drift).
+Session logs are in `~/.local/share/{steam,canoe}-session.log`. Run `starch-doctor` for a preflight check of the common breakages — including the rolling-release classics (kernel upgraded since boot, NVIDIA userspace/module drift).
 
-A desktop session that comes up as an empty screen with no windows and no working keys means canoe isn't running — river 0.4 draws nothing on its own. Check the session log for canoe's stderr, and from a TTY confirm `pacman -Q canoe river`. Editing `~/.config/canoe/canoe.toml` and running `pkill -HUP canoe` re-reads bindings and theming without restarting anything.
+A desktop session that drops straight back to SDDM means canoe failed to start. Check `~/.local/share/canoe-session.log` for canoe's stderr, and from a TTY confirm `pacman -Q canoe`. `canoe reload` re-reads bindings and theming without restarting anything and prints any config errors; `startup_cmds` only take effect on the next login.
 
 ```bash
 journalctl -u sddm -b                          # SDDM

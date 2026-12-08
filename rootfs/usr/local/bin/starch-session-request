@@ -12,7 +12,7 @@ case "$target" in
     *)
         echo "usage: starch-session-request {steam|desktop|clear}" >&2
         echo "  steam    switch to the gamescope Steam session" >&2
-        echo "  desktop  switch to the River desktop session" >&2
+        echo "  desktop  switch to the canoe desktop session" >&2
         echo "  clear    remove a pending one-shot autologin" >&2
         exit 2
         ;;
@@ -22,11 +22,9 @@ dir="${XDG_STATE_HOME:-$HOME/.local/state}/starch"
 mkdir -p "$dir"
 printf '%s\n' "$target" > "$dir/session-request"
 
-# Leaving river for steam: exit the compositor here, since the handoff helper
-# waits for the session to unwind before restarting SDDM. river takes SIGTERM as
-# a clean shutdown and tears down the init process group (canoe, mako, swayidle)
-# along with it.
+# Leaving the desktop for steam: exit the compositor here, since the handoff
+# helper waits for the session to unwind before restarting SDDM.
 if [ "$target" = "steam" ] && [ -n "${WAYLAND_DISPLAY:-}" ] \
-   && pgrep -x river >/dev/null 2>&1; then
-    pkill -x river 2>/dev/null || true
+   && pgrep -x canoe >/dev/null 2>&1; then
+    canoe quit 2>/dev/null || true
 fi

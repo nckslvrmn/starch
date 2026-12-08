@@ -24,7 +24,7 @@ for arg in "$@"; do
         -h|--help)
             echo "Usage: steamos-session-select [--dry-run] [TARGET]"
             echo "  TARGET: plasma | plasma-*-persistent | desktop | gamescope (default: desktop)"
-            echo "  Any desktop-ish TARGET hands off to the River desktop session."
+            echo "  Any desktop-ish TARGET hands off to the canoe desktop session."
             echo "  --dry-run validates the argument and exits 0 without switching."
             exit 0
             ;;

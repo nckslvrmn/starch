@@ -303,22 +303,22 @@ fi
 
 section "Sessions installed"
 
-for s in steam starch-river; do
+for s in steam starch-canoe; do
     if [ -e "/usr/local/share/wayland-sessions/$s.desktop" ]; then check "$s.desktop" pass
     else check "$s.desktop" warn "missing from /usr/local/share/wayland-sessions — re-run install.sh"
     fi
 done
 
-# SDDM must scan only the starch session dir, else upstream river.desktop shows
+# SDDM must scan only the starch session dir, else package-owned sessions show
 # up in the greeter too.
 if grep -rqs '^SessionDir=/usr/local/share/wayland-sessions' /etc/sddm.conf.d/ 2>/dev/null; then
     check "SDDM SessionDir scoped to starch sessions" pass
 else
     check "SDDM SessionDir scoped to starch sessions" warn \
-        "SessionDir not set — upstream river.desktop may show in the greeter"
+        "SessionDir not set — package-owned sessions may show in the greeter"
 fi
 
-for s in start-steam start-river starch-steam-launch steamos-session-select \
+for s in start-steam start-canoe starch-steam-launch steamos-session-select \
          starch-select-display starch-terminal; do
     p=$(command -v "$s" 2>/dev/null || true)
     if [ -n "$p" ] && [ -x "$p" ]; then check "$s executable" pass "$p"
@@ -363,40 +363,25 @@ else
     check "no stale one-shot autologin conf" pass
 fi
 
-section "Desktop (river + canoe)"
-
-# No window manager means a session with no windows, no keybindings and no way
-# out but a TTY, so both of these are hard fails.
-if command -v river >/dev/null 2>&1; then
-    check "river installed" pass "$(river -version 2>/dev/null | head -1)"
-else
-    check "river installed" fail "not installed — re-run install.sh"
-fi
+section "Desktop (canoe)"
 
 if command -v canoe >/dev/null 2>&1; then
-    check "canoe installed (the window manager)" pass "$(command -v canoe)"
+    check "canoe installed (the compositor)" pass "$(canoe --version 2>/dev/null)"
 else
-    check "canoe installed (the window manager)" fail \
-        "river 0.4 has no window management of its own — 'paru -S canoe'"
+    check "canoe installed (the compositor)" fail "not installed — 'paru -S canoe'"
 fi
 
 # Run as root via sudo, the config still belongs to the desktop user.
 _doctor_home="${HOME:-}"
 [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && \
     _doctor_home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
-river_init="${XDG_CONFIG_HOME:-$_doctor_home/.config}/river/init"
-if [ -r "$river_init" ]; then
-    check "river/init present" pass "$river_init"
-else
-    check "river/init present" fail "$river_init missing — re-run install.sh"
-fi
 
 canoe_cfg="${XDG_CONFIG_HOME:-$_doctor_home/.config}/canoe/canoe.toml"
 if [ -r "$canoe_cfg" ]; then
     check "canoe.toml present" pass "$canoe_cfg"
 else
-    check "canoe.toml present" warn \
-        "$canoe_cfg missing — canoe falls back to its own defaults (no starch-osd media keys)"
+    check "canoe.toml present" fail \
+        "$canoe_cfg missing — no mako, swayidle, way-displays or starch-osd keys; re-run install.sh"
 fi
 
 # Super+Q goes through the compositor's foreign-toplevel protocol, because

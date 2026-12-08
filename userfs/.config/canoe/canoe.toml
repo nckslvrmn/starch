@@ -1,6 +1,6 @@
-# canoe, the window manager for the river desktop session. river has no window
-# management of its own, so layout and every binding live here. Reload after
-# editing with `pkill -HUP canoe`, no need to restart the session.
+# canoe is the compositor and window manager of the desktop session. Reload
+# after editing with `canoe reload`, which prints config errors instead of
+# silently falling back to defaults. startup_cmds only run at session start.
 #
 # Windows float by default and snap on demand (Super+←/→/↑), and moving or
 # resizing with the mouse works.
@@ -14,6 +14,29 @@ launcher_cmd = "fuzzel"
 # -f daemonizes, -e ignores empty-password submits (waking the screen with Enter
 # must not feed pam_faillock).
 lock_cmd = ["swaylock", "-f", "-e", "-c", "000000"]
+
+# canoe exports WAYLAND_DISPLAY to the user manager before these run, but a
+# portal left over from an earlier session still points at the old display.
+#
+# The swayidle timeout goes through starch-lock-if-idle because Brave and
+# Chromium can't inhibit idle, so playing audio defers the lock instead.
+# before-sleep must not stack a second swaylock on an existing lock.
+startup_cmds = [
+    ["systemctl", "--user", "restart", "xdg-desktop-portal"],
+    ["sh", "-c", "exec way-displays >\"${XDG_STATE_HOME:-$HOME/.local/state}/way-displays.log\" 2>&1"],
+    "mako",
+    ["swayidle", "-w",
+        "timeout", "600", "starch-lock-if-idle",
+        "before-sleep", "pgrep -x swaylock || swaylock -f -e -c 000000"],
+    "starch-terminal",
+]
+
+# Enlarge text without scaling the whole surface, so it stays crisp at 100%
+# output scale. 120 = 96 DPI * 1.25. Tune these together to resize text, not
+# the output scale.
+[env]
+GDK_DPI_SCALE = "1.25"
+QT_FONT_DPI = "120"
 
 [ui]
 desktop_background = "#000000"
@@ -79,9 +102,7 @@ icons_enabled = false
 # substitution and the pipe need a shell.
 "Super+Shift+S" = ["sh", "-c", "grim -g \"$(slurp)\" - | wl-copy"]
 
-# Exit to SDDM. river terminates cleanly on SIGTERM and takes the init process
-# group with it.
-"Super+Shift+E" = "pkill -x river"
+"Super+Shift+E" = "canoe quit"
 
 # Media keys. A chord with no modifier is a bare keysym.
 "XF86AudioRaiseVolume" = "starch-osd vol-up"

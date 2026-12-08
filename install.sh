@@ -104,7 +104,6 @@ REPO_PACKAGES=(
     pipewire-pulse
     qt6-svg
     qt6-wayland
-    river                    # compositor only, canoe is the window manager
     scx-scheds               # sched-ext schedulers (STARCH_SCX_SCHED)
     sddm
     slurp
@@ -120,14 +119,13 @@ REPO_PACKAGES=(
     wlr-randr
     xdg-desktop-portal-gtk
     xdg-desktop-portal-wlr
-    xorg-xrdb
     xorg-xwayland
     zram-generator
 )
 
 AUR_PACKAGES=(
     brave-bin
-    canoe                    # the window manager
+    canoe                    # the desktop compositor
     way-displays
     wlrctl                   # Super+Q close (canoe's own binding can't be remapped)
     xpadneo-dkms
@@ -276,7 +274,7 @@ done < <(find "$SCRIPT_DIR/userfs" -type f -print0 | sort -z)
 # ---------------------------------------------------------------------------
 step "Configuring user groups for $GAMING_USER"
 
-for group in input video audio seat lp; do
+for group in input video audio lp; do
     if getent group "$group" &>/dev/null; then
         usermod -aG "$group" "$GAMING_USER"
         info "  Added $GAMING_USER to group: $group"
@@ -305,6 +303,11 @@ for svc in sddm NetworkManager iwd systemd-resolved \
     fi
 done
 
+# libseat picks seatd over logind whenever seatd runs, and seatd doesn't hand the
+# VT back to SDDM when a compositor exits.
+systemctl disable seatd.service 2>/dev/null || true
+info "  Disabled: seatd.service"
+
 # Steam ⇄ Desktop switching and Steam-UI updates: path units watch the user's
 # request files, since Steam's container can only reach the host through the
 # filesystem. The timer feeds Steam's "update available" state.
@@ -330,7 +333,7 @@ info "  Enabled (user): starch-gameload.service"
 
 # The logind drop-in (power button = suspend) applies on the next boot. NEVER
 # restart systemd-logind here: it drops every active session. Running this
-# installer from inside river kicked the session to SDDM and left seat
+# installer from inside the desktop session kicked the session to SDDM and left seat
 # management thrashed (every relogin's DRM fd got revoked) until a reboot.
 info "  Power-button behavior (logind drop-in) applies after reboot"
 
@@ -456,5 +459,5 @@ echo "    - Run 'starch-doctor' for a preflight check of every common breakage"
 echo "    - Drop to a TTY (Ctrl+Alt+F2) if SDDM itself fails to come up"
 echo "    - Kernel logs:  dmesg | grep -i nvidia"
 echo "    - SDDM logs:    journalctl -u sddm -b"
-echo "    - Session logs: ~/.local/share/{steam,river}-session.log"
+echo "    - Session logs: ~/.local/share/{steam,canoe}-session.log"
 echo ""
