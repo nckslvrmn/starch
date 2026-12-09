@@ -4,8 +4,8 @@
 ORDER:
   - 'HDMI-A-1'
   - 'HDMI-A-2'
-  - 'DP-1'
-  - 'DP-2'
+  - '!^DP-1$'
+  - '!^DP-2$'
   - 'eDP-1'
 
 # Every output at 100%, so nothing gets bitmap-scaled and blurry. Text is
@@ -23,8 +23,9 @@ MODE:
 
 DISABLED: []
 
-# Empty list = adaptive sync allowed everywhere. Pinned so a way-displays default
-# change can't silently flip it.
-VRR_OFF: []
+# canoe ignores adaptive sync requests, so trying to enable VRR only fires a
+# warning notification at login.
+VRR_OFF:
+  - '!^.+$'
 
 LOG_THRESHOLD: INFO
