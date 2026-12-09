@@ -47,10 +47,14 @@ desktop_background = "#000000"
 # none). Everything else gets the frame below, flat dark instead of the stock
 # Windows 3.x navy and silver.
 #
+# Font and size match fuzzel.ini. canoe's font_size is pixels and fuzzel's is
+# points at 96 DPI with dpi-aware=no, so fuzzel's 18pt is 24 here.
+#
 # font_size drives the window switcher and menus too, not just titlebars (canoe
-# derives titlebar height from it: round(0.75 * size) * 2 + 1, so 11pt gives a
-# 17px bar). Raise it and `pkill -HUP canoe` if the switcher reads too small.
-font_size = 11.0
+# derives titlebar height from it: round(0.75 * size) * 2 + 1, so 24px gives a
+# 37px bar).
+font_name = "monospace"
+font_size = 24.0
 border_width = 2
 
 # One flat tone per state. Matching outer/mid/inner is what kills the chiselled
@@ -67,6 +71,13 @@ titlebar_text_inactive = "#6e6e6e"
 button_bg = "#2a2a2a"
 button_highlight = "#2a2a2a"
 button_shadow = "#2a2a2a"
+
+# Super+Tab switcher and the desktop right-click menu. The 1px black outline
+# and, with shadows off, the #404040 drop shadow are hardcoded.
+menu_bg = "#141414"
+menu_text = "#e6e6e6"
+menu_highlight_bg = "#3a3a3a"
+menu_highlight_text = "#ffffff"
 
 shadows_enabled = false
 # No minimized-window icons on the desktop, which makes Super+Tab the only way
