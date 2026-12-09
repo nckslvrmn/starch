@@ -38,22 +38,24 @@ on)
         [ -n "$t" ] && echo "$t" > "$PP" 2>/dev/null
     fi
 
-    # Opt-in sched-ext scheduler, e.g. scx_lavd. Off unless STARCH_SCX_SCHED is
-    # set in /etc/starch/profile.conf.
-    SCX=""
-    [ -r "$PROFILE_CONF" ] && SCX=$(. "$PROFILE_CONF" 2>/dev/null; echo "${STARCH_SCX_SCHED:-}")
-    if [ -n "$SCX" ] && command -v "$SCX" >/dev/null 2>&1; then
-        systemd-run --unit=starch-scx --quiet --collect "$(command -v "$SCX")" 2>/dev/null \
-            || echo "starch-perf-mode: failed to start sched-ext scheduler $SCX" >&2
+    SCX=0
+    [ -r "$PROFILE_CONF" ] && SCX=$(. "$PROFILE_CONF" 2>/dev/null; echo "${STARCH_SCX:-0}")
+    if [ "$SCX" = "1" ]; then
+        # Recorded so `off` only stops a scheduler this session started.
+        echo "SCX=1" >> "$STATE_FILE"
+        systemctl start scx.service \
+            || echo "starch-perf-mode: scx.service failed to start" >&2
     fi
     ;;
 
 off)
     PP_OLD=""
+    SCX_OLD=0
     if [ -r "$STATE_FILE" ]; then
         while IFS= read -r line; do
             case "$line" in
                 PP=*) PP_OLD="${line#PP=}" ;;
+                SCX=1) SCX_OLD=1 ;;
             esac
         done < "$STATE_FILE"
     fi
@@ -65,7 +67,7 @@ off)
         [ -n "$t" ] && echo "$t" > "$PP" 2>/dev/null || true
     fi
 
-    systemctl stop starch-scx.service 2>/dev/null || true
+    [ "$SCX_OLD" = "1" ] && systemctl stop scx.service 2>/dev/null || true
 
     rm -f "$STATE_FILE"
     ;;

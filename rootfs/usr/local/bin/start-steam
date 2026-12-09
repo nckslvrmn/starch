@@ -39,7 +39,7 @@ fi
 # Through the user unit rather than the script directly, so systemd restores the
 # preset at session teardown even if this script never reaches its EXIT trap.
 systemctl --user start starch-perf-mode.service >/dev/null 2>&1 || \
-    echo "[steam-session] WARNING: starch-perf-mode.service failed (check sudoers drop-in)"
+    echo "[steam-session] WARNING: starch-perf-mode.service failed (check the polkit rule)"
 STARCH_SESSION_PRE_END='systemctl --user stop starch-perf-mode.service >/dev/null 2>&1 || true'
 
 # --rt needs CAP_SYS_NICE (install.sh grants it, a pacman hook keeps it), else

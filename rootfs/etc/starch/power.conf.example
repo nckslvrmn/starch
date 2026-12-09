@@ -15,17 +15,13 @@
 #       balance_performance, performance. The main efficiency lever.
 # TURBO 1 enables turbo/boost, 0 pins to base clock.
 # PL1   sustained package power (W). PL2 is the short burst ceiling. Both are
-#       no-ops if the BIOS set the RAPL lock bit, which the daemon logs once.
+#       no-ops if the BIOS set the RAPL lock bit, which the script logs.
 # ASPM  PCIe link power: default, performance, powersave, powersupersave.
 #
 # There's deliberately no GPU knob. The firmware already moves the dGPU budget
 # with the profile on its own (enforced.power.limit measured at 80 W in low-power
 # and balanced, 150 W in performance), and nvidia-smi -pl is deprecated on 610.x
 # drivers anyway.
-
-# How often (seconds) to re-read the profile even with no udev event, as a
-# backstop against a wedged event pipe. Cheap; 0 is not supported.
-#RECONCILE_SEC=30
 
 # --- low-power (quiet), maximum battery ---
 #LOW_GOV=powersave

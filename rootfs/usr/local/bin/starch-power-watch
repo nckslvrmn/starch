@@ -9,8 +9,9 @@
 # and scaling_max_freq never budged, with PL1 sitting at its full 140 W even in
 # quiet mode on battery. Nothing else is listening either, since neither
 # power-profiles-daemon nor tuned is installed, so those sit at their boot
-# defaults forever. This daemon fills that seat. CPU only, GPU left to Dynamic
-# Boost.
+# defaults forever. This script fills that seat, run by starch-power-watch.service
+# at boot and by a udev rule on every profile change. CPU only, GPU left to
+# Dynamic Boost.
 #
 # The profile is the only authority here, with no AC/battery branching on
 # purpose. FN+Q means the same thing plugged in or not.
@@ -86,8 +87,7 @@ apply_turbo() {
 # Package power limits in watts, the biggest lever on this machine: the firmware
 # leaves PL1 at its full 140 W even in quiet mode on battery. Plenty of Legion
 # BIOSes set the MSR lock bit, which makes the write a silent no-op, so read back
-# and say so once instead of pretending it took.
-rapl_locked=0
+# and say so instead of pretending it took.
 apply_rapl() {
     local pl1_w="${1:-}" pl2_w="${2:-}" want got
     [ -n "$pl1_w" ] || return 0
@@ -100,8 +100,7 @@ apply_rapl() {
     fi
 
     read -r got < "$RAPL/constraint_0_power_limit_uw" 2>/dev/null || return 0
-    if [ "$got" != "$want" ] && [ "$rapl_locked" -eq 0 ]; then
-        rapl_locked=1
+    if [ "$got" != "$want" ]; then
         log "RAPL PL1 write ignored (wanted ${pl1_w}W, still $(( got / 1000000 ))W) — BIOS lock bit is set; relying on EPP/turbo instead"
     fi
 }
@@ -116,9 +115,8 @@ apply_rapl() {
 
 # The policy file is root-writable, but the kernel still refuses the write when
 # the BIOS never handed ASPM control to the OS via _OSC. Silently, with the file
-# left on [default], so read back the bracketed selection and say so once instead
-# of reporting a change that never happened.
-aspm_locked=0
+# left on [default], so read back the bracketed selection and say so instead of
+# reporting a change that never happened.
 apply_aspm() {
     local policy="${1:-}" f=/sys/module/pcie_aspm/parameters/policy cur sel
     [ -n "$policy" ] || return 0
@@ -128,11 +126,8 @@ apply_aspm() {
     case "$cur" in
         *"[$policy]"*) return 0 ;;
     esac
-    if [ "$aspm_locked" -eq 0 ]; then
-        aspm_locked=1
-        sel="${cur#*[}"; sel="${sel%%]*}"
-        log "PCIe ASPM write ignored (asked for $policy, still $sel) — firmware kept ASPM control; skipping it from here"
-    fi
+    sel="${cur#*[}"; sel="${sel%%]*}"
+    log "PCIe ASPM write ignored (asked for $policy, still $sel) — firmware kept ASPM control"
 }
 
 # --- the preset table ------------------------------------------------------
@@ -180,11 +175,11 @@ apply_profile() {
 
 # --- startup ---------------------------------------------------------------
 
-[ -r "$PP" ] || { log "no $PP on this machine — nothing to watch"; exit 0; }
+[ -r "$PP" ] || { log "no $PP on this machine — nothing to do"; exit 0; }
 
 # Capture the firmware's power limits before anything lowers them, and make the
-# capture survive our own restarts. Resampling on every start is wrong: a restart
-# after the low-power preset has run would read 35 W, record *that* as the
+# capture survive later runs. Resampling on every run is wrong: a run after the
+# low-power preset has applied would read 35 W, record *that* as the
 # default and pin the performance preset to 35 W forever. /run is cleared on
 # boot, which is exactly the lifetime wanted, since the firmware reprograms these
 # at boot too. constraint_0_max_power_uw is no help, it reports the chip's 55 W
@@ -223,42 +218,6 @@ load_defaults() {
 load_defaults
 [ -r "$CONF" ] && . "$CONF"
 
-log "watching $PP (firmware defaults: PL1=${DEF_PL1:-?}W PL2=${DEF_PL2:-?}W)"
-
 current=""
 read -r current < "$PP" 2>/dev/null
 apply_profile "$current"
-
-# Event-driven with a slow reconcile tick as insurance. `read -t` gives both: a
-# udev event wakes us immediately, and every RECONCILE_SEC the attribute gets
-# re-read regardless. That second path is deliberate, because a wedged or
-# sandboxed udev pipe otherwise fails silently and forever (PrivateNetwork=yes in
-# the unit did exactly that: healthy socket, zero events, no error). It also
-# picks up profile writes from anything that isn't the hotkey, like perf-mode.
-#
-# stdbuf line-buffers udevadm so events arrive as they happen rather than in
-# 4 KiB chunks. Re-reading the file instead of parsing the event means a
-# coalesced burst still converges on the right final state.
-RECONCILE="${RECONCILE_SEC:-30}"
-
-stdbuf -oL udevadm monitor --udev --subsystem-match=platform-profile 2>/dev/null |
-while :; do
-    if read -r -t "$RECONCILE" line; then
-        case "$line" in
-            # Let the EC settle. It updates the attribute a beat after the
-            # keypress.
-            *change*platform-profile*) sleep 0.3 ;;
-            *) continue ;;
-        esac
-    elif [ "$?" -le 128 ]; then
-        # EOF, not a timeout: udevadm died. Exit and let systemd restart us.
-        log "udev monitor pipe closed — exiting for restart"
-        exit 1
-    fi
-
-    new=""
-    read -r new < "$PP" 2>/dev/null || continue
-    [ -n "$new" ] && [ "$new" != "$current" ] || continue
-    current="$new"
-    apply_profile "$current"
-done

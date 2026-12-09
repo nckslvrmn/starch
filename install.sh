@@ -2,7 +2,7 @@
 # starch installer. The repo is the manifest:
 #   rootfs/  mirrors /            (@@GAMING_USER@@/@@GAMING_HOME@@ are templated)
 #   userfs/  mirrors $GAMING_HOME (installed as the user)
-# Executable bits in the repo decide install modes; sudoers files get 0440.
+# Executable bits in the repo decide install modes.
 set -euo pipefail
 
 info()  { echo -e "\e[32m[starch]\e[0m $*"; }
@@ -104,7 +104,7 @@ REPO_PACKAGES=(
     pipewire-pulse
     qt6-svg
     qt6-wayland
-    scx-scheds               # sched-ext schedulers (STARCH_SCX_SCHED)
+    scx-scheds               # sched-ext schedulers (STARCH_SCX)
     sddm
     slurp
     sof-firmware
@@ -166,7 +166,6 @@ while IFS= read -r -d '' src; do
     dst="${src#"$SCRIPT_DIR"/rootfs}"
     mode=644
     [ -x "$src" ] && mode=755
-    case "$dst" in /etc/sudoers.d/*) mode=440 ;; esac
 
     # modconf bakes modprobe.d into the initramfs, so options for modules loaded
     # from there stay inert until a rebuild.
@@ -186,12 +185,6 @@ while IFS= read -r -d '' src; do
     fi
 done < <(find "$SCRIPT_DIR/rootfs" -type f -print0 | sort -z)
 
-if ! visudo -cf /etc/sudoers.d/starch-perf >/dev/null 2>&1; then
-    rm -f /etc/sudoers.d/starch-perf
-    error "sudoers drop-in failed visudo validation — removed; perf mode will not work"
-    exit 1
-fi
-
 # ---------------------------------------------------------------------------
 step "Writing /etc/starch/profile.conf"
 
@@ -203,7 +196,7 @@ _existing() {
     return 0
 }
 V_REFRESH=$(_existing STARCH_REFRESH_FALLBACK)
-V_SCX=$(_existing STARCH_SCX_SCHED)
+V_SCX=$(_existing STARCH_SCX); V_SCX="${V_SCX:-0}"
 V_STEAM_UPD=$(_existing STARCH_STEAM_UPDATES); V_STEAM_UPD="${V_STEAM_UPD:-0}"
 V_ITM=$(_existing STARCH_HDR_ITM); V_ITM="${V_ITM:-0}"
 V_SDR_NITS=$(_existing STARCH_HDR_SDR_NITS)
@@ -216,11 +209,11 @@ cat > /etc/starch/profile.conf <<EOF
 # panel's native rate so a tooling regression doesn't silently drop to 60Hz.
 STARCH_REFRESH_FALLBACK=${V_REFRESH}
 
-# Optional sched-ext scheduler run by starch-perf-mode during Steam sessions
-# (e.g. scx_lavd from scx-scheds). Empty = off, the default: scx_lavd measured
+# 1 = starch-perf-mode starts scx.service for Steam sessions. Pick the scheduler
+# and its flags in /etc/default/scx. 0 = off, the default: scx_lavd measured
 # a ~30% FPS loss in CPU-bound UE5 (Satisfactory) on this CPU. Live A/B test:
-# 'systemctl stop starch-scx' mid-game reverts to EEVDF instantly.
-STARCH_SCX_SCHED=${V_SCX}
+# 'systemctl stop scx' mid-game reverts to EEVDF instantly.
+STARCH_SCX=${V_SCX}
 
 # 1 = let Steam's gamepad UI check for and apply OS updates (pacman -Syu via
 # the root-side starch-update-* units). 0 = Steam always sees "no updates".
@@ -243,7 +236,7 @@ STARCH_SHARPNESS=${V_SHARP}
 # Extra args appended verbatim to the gamescope command line.
 STARCH_EXTRA_GAMESCOPE_ARGS="${V_EXTRA}"
 EOF
-info "  refresh=${V_REFRESH:-<unset>} scx=${V_SCX:-<off>} steam-updates=${V_STEAM_UPD}"
+info "  refresh=${V_REFRESH:-<unset>} scx=${V_SCX} steam-updates=${V_STEAM_UPD}"
 
 install -d -m755 /var/lib/starch
 

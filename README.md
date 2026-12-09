@@ -65,7 +65,7 @@ SDDM (Wayland) handles the DRM master handoff and starts PipeWire / D-Bus / `XDG
 
 ## Performance
 
-- **Session-scoped perf mode.** `start-steam` flips `starch-perf-mode on` (and `off` on exit), which switches the ACPI platform profile to performance and puts the old one back afterwards. A sched-ext scheduler can optionally run for the session (`STARCH_SCX_SCHED` in `/etc/starch/profile.conf`), off by default after scx_lavd measured ~30% FPS loss in CPU-bound UE5 here.
+- **Session-scoped perf mode.** `start-steam` flips `starch-perf-mode on` (and `off` on exit), which switches the ACPI platform profile to performance and puts the old one back afterwards. A sched-ext scheduler can optionally run for the session (`STARCH_SCX=1` in `/etc/starch/profile.conf` starts scx-scheds' `scx.service`, configured in `/etc/default/scx`), off by default after scx_lavd measured ~30% FPS loss in CPU-bound UE5 here.
 - **Power profiles.** `starch-power-watch` drives governor, EPP, turbo, RAPL limits and PCIe ASPM off the FN+Q platform profile, since the EC only moves its fan curve and the dGPU budget and nothing else listens. Presets are overridable in `/etc/starch/power.conf` (see `power.conf.example`).
 - **gamescope tuning knobs** live in `/etc/starch/profile.conf`: SDR→HDR inverse tone mapping, SDR nits, FSR/NIS upscaling + sharpness, and a free-form extra-args escape hatch. All off by default.
 - **zram + oomd.** Compressed swap (`zram-generator`, half of RAM, zstd) plus `systemd-oomd`, so a leaking game or Proton shader compile gets killed instead of hard-freezing the box.
