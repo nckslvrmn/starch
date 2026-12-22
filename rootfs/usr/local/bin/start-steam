@@ -1,0 +1,103 @@
+#!/bin/bash
+set -uo pipefail
+
+. /usr/local/lib/starch/profile.sh
+
+# Logging first, so profile-init failures (no NVIDIA card and friends) land in
+# the session log instead of wherever SDDM points stderr.
+starch_session_begin steam
+
+# If we got here via a session handoff, drop the one-shot autologin conf so the
+# next boot shows the greeter again.
+starch-session-request clear 2>/dev/null || true
+
+starch_profile_init steam-session || exit 1
+starch_check_gpu_modules steam-session || exit 1
+starch_wait_for_drm steam-session || exit 1
+starch_apply_gpu_env
+
+# Lives here, not as DesktopNames= in the .desktop file: desktop-file-validate
+# errors on that key and CI runs it.
+export XDG_CURRENT_DESKTOP=gamescope
+export PROTON_ENABLE_NVAPI=1
+export SDL_JOYSTICK_HIDAPI_GAMECUBE=0
+export STEAM_GAMESCOPE_SESSION=1
+
+XDG_RUNTIME_DIR=/run/user/$(id -u)
+export XDG_RUNTIME_DIR
+
+starch_ensure_audio steam-session
+
+# Route volume is saved per device and shared with the desktop, so speakers
+# turned all the way down there would start this session silent.
+if wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{ exit !($2 + 0 < 0.05 || /MUTED/) }'; then
+    wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
+    wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.3
+    echo "[steam-session] default sink was muted or at 0, raised to 30%"
+fi
+
+# Through the user unit rather than the script directly, so systemd restores the
+# preset at session teardown even if this script never reaches its EXIT trap.
+systemctl --user start starch-perf-mode.service >/dev/null 2>&1 || \
+    echo "[steam-session] WARNING: starch-perf-mode.service failed (check the polkit rule)"
+STARCH_SESSION_PRE_END='systemctl --user stop starch-perf-mode.service >/dev/null 2>&1 || true'
+
+# --rt needs CAP_SYS_NICE (install.sh grants it, a pacman hook keeps it), else
+# gamescope drops to normal priority.
+GAMESCOPE_ARGS=(--backend drm --steam -f --rt --adaptive-sync --mangoapp)
+
+# HDR drives the panel at 10 bpc. On the internal 2560x1600 panel that needs
+# ~31Gbit/s at 240Hz against an eDP HBR3 budget of ~26, so the link has to fall
+# back to DSC; 8 bpc fits without it. gamescope has no flag to turn HDR back
+# off, hence the gate here rather than an entry in the block below.
+[ "${STARCH_HDR:-1}" = "1" ] && GAMESCOPE_ARGS+=(--hdr-enabled)
+
+REFRESH=$(starch_probe_refresh)
+[ -n "$REFRESH" ] && GAMESCOPE_ARGS+=(-r "$REFRESH") && echo "[steam-session] refresh: ${REFRESH}Hz"
+
+# Prefer the external when docked, internal as the fallback.
+PREFER_OUTPUT="${STARCH_OUTPUT_PRIORITY:-${STARCH_PRIMARY_OUTPUT:-}}"
+[ -n "$PREFER_OUTPUT" ] && GAMESCOPE_ARGS+=(--prefer-output "$PREFER_OUTPUT")
+
+# Optional knobs from /etc/starch/profile.conf, all off by default. That file
+# documents what each one does.
+[ "${STARCH_HDR_ITM:-0}" = "1" ] && GAMESCOPE_ARGS+=(--hdr-itm-enabled)
+[ -n "${STARCH_HDR_SDR_NITS:-}" ] && GAMESCOPE_ARGS+=(--hdr-sdr-content-nits "$STARCH_HDR_SDR_NITS")
+[ -n "${STARCH_SCALER:-}" ] && GAMESCOPE_ARGS+=(-F "$STARCH_SCALER")
+[ -n "${STARCH_SHARPNESS:-}" ] && GAMESCOPE_ARGS+=(--sharpness "$STARCH_SHARPNESS")
+# Unquoted on purpose: word splitting is the whole point of the escape hatch.
+[ -n "${STARCH_EXTRA_GAMESCOPE_ARGS:-}" ] && GAMESCOPE_ARGS+=($STARCH_EXTRA_GAMESCOPE_ARGS)
+
+echo "[steam-session] gamescope ${GAMESCOPE_ARGS[*]}"
+
+# Pins gamescope, Steam and every game to the P-cores via inherited affinity, so
+# a game's hot thread can't land on an E-core and halve the frame rate.
+# cpu_core only exists on Intel hybrid CPUs.
+PIN=()
+P_CORES=""
+read -r P_CORES < /sys/devices/cpu_core/cpus 2>/dev/null
+if [ -n "$P_CORES" ]; then
+    PIN=(taskset -c "$P_CORES")
+    echo "[steam-session] pinned to P-cores: $P_CORES"
+
+    # Proton reports every host CPU regardless of affinity, so games would size
+    # their thread pools for the E-cores too. Format is count:id,id,...
+    P_LIST=()
+    IFS=, read -ra P_RANGES <<< "$P_CORES"
+    for r in "${P_RANGES[@]}"; do
+        if [[ "$r" == *-* ]]; then
+            for ((c = ${r%-*}; c <= ${r#*-}; c++)); do P_LIST+=("$c"); done
+        else
+            P_LIST+=("$r")
+        fi
+    done
+    export WINE_CPU_TOPOLOGY="${#P_LIST[@]}:$(IFS=,; echo "${P_LIST[*]}")"
+    echo "[steam-session] WINE_CPU_TOPOLOGY=$WINE_CPU_TOPOLOGY"
+fi
+
+# No dbus-run-session here. SDDM's systemd user session already provides a
+# session bus, and nesting a second one would cut Steam off from the user
+# services and portals living on the real one.
+starch_run_compositor steam-session -- \
+    "${PIN[@]}" gamescope "${GAMESCOPE_ARGS[@]}" -- \
+        starch-steam-launch steam -gamepadui -steamos3

@@ -1,0 +1,12 @@
+[Unit]
+Description=starch per-game GPU, CPU and audio telemetry
+After=pipewire.service wireplumber.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/starch-gameload --watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

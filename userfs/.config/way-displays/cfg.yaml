@@ -1,0 +1,31 @@
+# Managed by starch. ORDER is a left-to-right preference list and the first
+# output present becomes primary. Externals first so docking takes over,
+# internal as the fallback. Names match connector name or EDID description.
+ORDER:
+  - 'HDMI-A-1'
+  - 'HDMI-A-2'
+  - '!^DP-1$'
+  - '!^DP-2$'
+  - 'eDP-1'
+
+# Every output at 100%, so nothing gets bitmap-scaled and blurry. Text is
+# enlarged through the font-DPI env vars in canoe.toml instead, which stays
+# crisp.
+AUTO_SCALE: FALSE
+
+# 60 on a 240Hz panel is deliberate; the Steam session is what drives max
+# refresh. Pinned rather than left to way-displays' preferred-mode default.
+MODE:
+  eDP-1:
+    WIDTH: 2560
+    HEIGHT: 1600
+    HZ: 60
+
+DISABLED: []
+
+# canoe ignores adaptive sync requests, so trying to enable VRR only fires a
+# warning notification at login.
+VRR_OFF:
+  - '!^.+$'
+
+LOG_THRESHOLD: INFO

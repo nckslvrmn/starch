@@ -1,0 +1,25 @@
+#!/bin/bash
+# Audio-aware idle lock, run by swayidle's timeout. Chromium and Brave can't use
+# the wlroots idle-inhibit protocol, so a plain swaylock timeout fires mid-movie.
+# Gate on PipeWire instead: any running audio output stream counts as activity,
+# and silence for the full timeout locks.
+set -u
+
+# Never stack a second locker on a running one. Two instances fight over
+# keyboard input and every password reads as wrong.
+pgrep -x swaylock >/dev/null 2>&1 && exit 0
+
+if pw-dump 2>/dev/null | jq -e '
+        [ .[]
+          | select(.type == "PipeWire:Interface:Node")
+          | select(.info.state == "running")
+          | select(.info.props["media.class"] == "Stream/Output/Audio")
+        ] | length > 0' >/dev/null 2>&1; then
+    exit 0
+fi
+
+# -e ignores empty password submits. Without it, tapping Enter to wake the screen
+# counts as a failed login, and three of those get the account locked by
+# pam_faillock for 10 minutes (every attempt then reads "wrong", correct ones
+# included).
+exec swaylock -f -e -c 000000

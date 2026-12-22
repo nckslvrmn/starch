@@ -1,0 +1,30 @@
+#!/bin/bash
+# Request a session switch. The root-side starch-session-handoff.path unit picks
+# up the request file and does the teardown plus the SDDM autologin handoff.
+# Works from the desktop, a TTY or SSH. The Steam-side equivalent is
+# /usr/bin/steamos-session-select, which can't call this one because Steam's
+# container doesn't expose /usr/local/bin.
+set -euo pipefail
+
+target="${1:-}"
+case "$target" in
+    steam|desktop|clear) ;;
+    *)
+        echo "usage: starch-session-request {steam|desktop|clear}" >&2
+        echo "  steam    switch to the gamescope Steam session" >&2
+        echo "  desktop  switch to the canoe desktop session" >&2
+        echo "  clear    remove a pending one-shot autologin" >&2
+        exit 2
+        ;;
+esac
+
+dir="${XDG_STATE_HOME:-$HOME/.local/state}/starch"
+mkdir -p "$dir"
+printf '%s\n' "$target" > "$dir/session-request"
+
+# Leaving the desktop for steam: exit the compositor here, since the handoff
+# helper waits for the session to unwind before restarting SDDM.
+if [ "$target" = "steam" ] && [ -n "${WAYLAND_DISPLAY:-}" ] \
+   && pgrep -x canoe >/dev/null 2>&1; then
+    canoe quit 2>/dev/null || true
+fi

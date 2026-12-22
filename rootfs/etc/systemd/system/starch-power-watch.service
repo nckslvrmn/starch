@@ -1,0 +1,20 @@
+[Unit]
+Description=starch power preset (FN+Q → CPU knobs)
+Documentation=file:///usr/local/bin/starch-power-watch
+After=multi-user.target
+# power-profiles-daemon and tuned drive the same knobs, so running either
+# alongside this means two writers fighting over EPP on every press.
+Conflicts=power-profiles-daemon.service tuned.service
+
+# Runs at boot, then again from 72-starch-power.rules on every platform profile
+# change, FN+Q and starch-perf-mode writes alike.
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/starch-power-watch
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=starch session performance preset
+Documentation=file:///usr/local/bin/starch-perf-mode
+
+# Started and stopped by the user unit of the same name, allowed by
+# 50-starch-perf-mode.rules.
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/starch-perf-mode on
+ExecStop=/usr/local/bin/starch-perf-mode off

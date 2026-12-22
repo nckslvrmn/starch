@@ -1,0 +1,79 @@
+#!/bin/bash
+# Session-scoped perf preset. `on` snapshots the ACPI platform profile and
+# switches to performance, `off` puts the snapshot back.
+#
+# Setting the profile is all this does. starch-power-watch owns governor, EPP,
+# turbo and RAPL and derives them from the profile, so there is exactly one
+# writer: two of them meant FN+Q could silently undo a running session's preset.
+
+set -uo pipefail
+
+STATE_DIR=/run/starch
+STATE_FILE=$STATE_DIR/perf.state
+PP=/sys/firmware/acpi/platform_profile
+PROFILE_CONF=/etc/starch/profile.conf
+
+cmd="${1:-}"
+
+# Echo the first requested profile the firmware actually offers.
+pick_platform_profile() {
+    local choices="" c
+    read -r choices < "${PP}_choices" 2>/dev/null || return 1
+    for c in "$@"; do
+        [ -n "$c" ] || continue
+        case " $choices " in *" $c "*) printf '%s\n' "$c"; return 0 ;; esac
+    done
+    return 1
+}
+
+case "$cmd" in
+on)
+    mkdir -p "$STATE_DIR"
+    : > "$STATE_FILE"
+
+    [ -r "$PP" ] && printf 'PP=%s\n' "$(cat "$PP")" >> "$STATE_FILE"
+
+    if [ -w "$PP" ]; then
+        t=$(pick_platform_profile performance max-power balanced || true)
+        [ -n "$t" ] && echo "$t" > "$PP" 2>/dev/null
+    fi
+
+    SCX=0
+    [ -r "$PROFILE_CONF" ] && SCX=$(. "$PROFILE_CONF" 2>/dev/null; echo "${STARCH_SCX:-0}")
+    if [ "$SCX" = "1" ]; then
+        # Recorded so `off` only stops a scheduler this session started.
+        echo "SCX=1" >> "$STATE_FILE"
+        systemctl start scx.service \
+            || echo "starch-perf-mode: scx.service failed to start" >&2
+    fi
+    ;;
+
+off)
+    PP_OLD=""
+    SCX_OLD=0
+    if [ -r "$STATE_FILE" ]; then
+        while IFS= read -r line; do
+            case "$line" in
+                PP=*) PP_OLD="${line#PP=}" ;;
+                SCX=1) SCX_OLD=1 ;;
+            esac
+        done < "$STATE_FILE"
+    fi
+
+    # If the snapshotted profile is gone, fall back to balanced rather than
+    # leave the machine pinned to performance.
+    if [ -w "$PP" ]; then
+        t=$(pick_platform_profile "$PP_OLD" balanced low-power || true)
+        [ -n "$t" ] && echo "$t" > "$PP" 2>/dev/null || true
+    fi
+
+    [ "$SCX_OLD" = "1" ] && systemctl stop scx.service 2>/dev/null || true
+
+    rm -f "$STATE_FILE"
+    ;;
+
+*)
+    echo "usage: $0 {on|off}" >&2
+    exit 2
+    ;;
+esac

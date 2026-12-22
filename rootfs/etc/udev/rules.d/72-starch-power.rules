@@ -1,0 +1,2 @@
+# --no-block because udev kills RUN programs that outlive its event timeout.
+ACTION=="change", SUBSYSTEM=="platform-profile", RUN+="/usr/bin/systemctl start --no-block starch-power-watch.service"
